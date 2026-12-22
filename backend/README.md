@@ -255,3 +255,18 @@ Ele compara nove consultas e verifica bcrypt e JWT nos dois sentidos.
 6. Remover Node apenas depois da validação final e autorização separada.
 
 Não foram feitos commit, push, merge, rebase, deploy ou alterações no Neon.
+
+## Importação pessoal do Banco Inter
+
+Use uma conexão MeuPluggy do Inter em `backend/.env`. Defina `PLUGGY_CLIENT_ID`,
+`PLUGGY_CLIENT_SECRET` e `PLUGGY_ITEM_ID` (o item da conexão, não a conta).
+Em Transações → Importar CSV ou Inter → Sincronizar com Banco Inter → Configurar
+acesso pessoal, copie a linha `PLUGGY_OWNER_ID` do usuário autorizado. Substitua
+a linha vazia no arquivo e reinicie o backend. Sem esse vínculo a consulta fica bloqueada.
+
+A consulta usa os dados disponíveis no item, sem forçar atualização bancária.
+O extrato cobre até 366 dias. As faturas usam o vínculo da compra com a fatura,
+preservando a data da transação. Confira os pagamentos identificados por descrição
+ou categoria e revise possíveis duplicatas antes de confirmar. Apenas a confirmação
+salva os itens selecionados. Cada ID da Pluggy gera um UUID estável por usuário,
+sem migração de banco. Excluir uma transação permite importá-la novamente.

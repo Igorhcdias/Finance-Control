@@ -126,6 +126,7 @@ export interface CsvColumnMapping {
 }
 
 export interface CsvPreviewRow {
+  pluggyId?: string;
   lineNumber: number;
   date: string;
   description: string;

@@ -28,7 +28,19 @@ export interface TransactionFilters {
   pageSize?: number;
 }
 
+export type InterQuery =
+  | { sourceType: 'INVOICE'; billId: string }
+  | { sourceType: 'STATEMENT'; startDate: string; endDate: string };
+
 export const transactionService = {
+  async interBills() {
+    return (await api.get<{ id: string; due: string }[]>('/transactions/inter/bills')).data;
+  },
+
+  async previewInter(query: InterQuery) {
+    return (await api.post<CsvPreviewResponse>('/transactions/inter/preview', query, { timeout: 60000 })).data;
+  },
+
   async list(filters: TransactionFilters = {}): Promise<PaginatedResponse<Transaction>> {
     const { data } = await api.get<PaginatedResponse<Transaction>>('/transactions', {
       params: filters,

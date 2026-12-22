@@ -131,7 +131,7 @@ export function TransactionsPage() {
         </div>
         <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
           <button type="button" onClick={() => setIsCsvModalOpen(true)} className="btn-secondary min-h-11 w-full sm:w-auto">
-            <Upload size={18} /> Importar CSV
+            <Upload size={18} /> Importar CSV ou Inter
           </button>
           <button type="button" onClick={openCreateForm} className="btn-primary min-h-11 w-full sm:w-auto">
             <Plus size={18} /> Novo lançamento
