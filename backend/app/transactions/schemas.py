@@ -52,5 +52,16 @@ class CsvPreviewRequest(BaseModel):
     columnMapping: CsvColumnMapping | None = None
 
 
+class BankPreview(Input):
+    sourceType: CsvSourceType
+    startDate: CalendarDate | None = None
+    endDate: CalendarDate | None = None
+    billId: UUID | None = None
+
+
+class ImportRow(TransactionCreate):
+    pluggyId: UUID | None = None
+
+
 class TransactionImportRequest(Input):
-    items: list[TransactionCreate] = Field(min_length=1, max_length=1000)
+    items: list[ImportRow] = Field(min_length=1, max_length=1000)

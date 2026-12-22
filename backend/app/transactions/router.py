@@ -1,7 +1,7 @@
 from typing import Annotated
 from fastapi import APIRouter, Depends, Response
 from ..common.dependencies import Db, Owner
-from . import service as services
+from . import service as services, pluggy
 from . import schemas as s
 
 router = APIRouter()
@@ -10,6 +10,16 @@ router = APIRouter()
 @router.get("/transactions")
 def transactions(user: Owner, db: Db, filters: Annotated[s.TransactionQuery, Depends()]):
     return services.list_transactions(db, user, filters)
+
+
+@router.get("/transactions/inter/bills")
+def inter_bills(user: Owner):
+    return pluggy.fetch(user)
+
+
+@router.post("/transactions/inter/preview")
+def inter_preview(data: s.BankPreview, user: Owner, db: Db):
+    return services.review(db, user, data, pluggy.fetch(user, data))
 
 
 @router.post("/transactions/import/preview")

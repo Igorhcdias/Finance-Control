@@ -1,3 +1,6 @@
+from uuid import NAMESPACE_URL, uuid5
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from collections import Counter, defaultdict
 from datetime import date
 from decimal import Decimal
@@ -57,10 +60,25 @@ def preview_csv_import(db, user_id, data):
         data.sourceType,
         data.columnMapping.model_dump() if data.columnMapping else None,
     )
+    return review(db, user_id, data, parsed)
+
+
+def bank_key(user_id, external_id):
+    return str(uuid5(NAMESPACE_URL, f"pluggy:{user_id}:{external_id}"))
+
+
+def review(db, user_id, data, parsed):
+    keys = [bank_key(user_id, r["pluggyId"]) for r in parsed["rows"] if "pluggyId" in r]
+    imported = set(db.scalars(select(Transaction.id).where(
+        Transaction.userId == user_id, Transaction.id.in_(keys)
+    ))) if keys else set()
     categories = category_repository.list_for_user(db, user_id)
     category_map = {normalize_text(cat.name): cat.id for cat in categories}
 
     parsed_rows = parsed["rows"]
+    # An exact bank match must not flag a second, distinct purchase with the same signature.
+    if imported:
+        parsed_rows = sorted(parsed_rows, key=lambda r: bank_key(user_id, r["pluggyId"]) not in imported)
     existing_counter: Counter = Counter()
     if parsed_rows:
         min_date = min(row["date"] for row in parsed_rows)
@@ -82,6 +100,10 @@ def preview_csv_import(db, user_id, data):
         suggested = row["suggestedCategoryName"]
         matched_category_id = category_map.get(normalize_text(suggested)) if suggested else None
         sig = (row["date"], money(row["amount"]), row["type"], normalize_text(row["description"]))
+        if imported and bank_key(user_id, row["pluggyId"]) in imported:
+            existing_counter[sig] -= 1
+            parsed["errors"].append({"lineNumber": row["lineNumber"], "reason": "Já importado pelo Inter.", "rawText": ""})
+            continue
         is_duplicate = False
         if existing_counter[sig] > 0:
             is_duplicate = True
@@ -97,6 +119,7 @@ def preview_csv_import(db, user_id, data):
 
         preview_rows.append(
             {
+                **({"pluggyId": row["pluggyId"]} if "pluggyId" in row else {}),
                 "lineNumber": row["lineNumber"],
                 "date": row["date"].isoformat(),
                 "description": row["description"],
@@ -143,6 +166,9 @@ def import_transactions(db, user_id, data):
 
     for item in data.items:
         values = data_dict(item)
+        external_id = values.pop("pluggyId", None)
+        if external_id:
+            values["id"] = bank_key(user_id, external_id)
         if values["type"] == "INCOME":
             values["paymentMethod"] = None
             income_count += 1
@@ -155,7 +181,16 @@ def import_transactions(db, user_id, data):
         records.append(Transaction(userId=user_id, **values))
 
     db.add_all(records)
-    db.commit()
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        if any(getattr(item, "pluggyId", None) for item in data.items) and (
+            getattr(exc.orig, "sqlstate", None) == "23505"
+            or "UNIQUE constraint failed: transactions.id" in str(exc.orig)
+        ):
+            raise AppError("Movimentação já importada. Atualize a prévia.", 409) from None
+        raise
 
     budget_warnings: list[str] = []
     if expense_categories_by_month:

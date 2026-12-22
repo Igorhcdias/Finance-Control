@@ -9,6 +9,8 @@ import {
   SlidersHorizontal,
   Upload,
 } from 'lucide-react';
+import { InterSelection } from './InterSelection';
+import type { InterQuery } from '../services/transaction.service';
 import { Modal } from './Modal';
 import type {
   Category,
@@ -29,6 +31,7 @@ import { buildCsvTemplate, decodeCsvBytes, summarizeSelectedRows, validateCsvFil
 type PreviewTypeFilter = 'ALL' | TransactionType;
 
 interface EditableCsvRow {
+  pluggyId?: string;
   rowKey: string;
   lineNumber: number;
   date: string;
@@ -90,6 +93,7 @@ export function CsvImportModal({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const isCreatingCategoryRef = useRef(false);
 
+  const [inter, setInter] = useState(false);
   const [sourceType, setSourceType] = useState<CsvSourceType>('STATEMENT');
   const [fileName, setFileName] = useState('');
   const [csvContent, setCsvContent] = useState('');
@@ -116,6 +120,7 @@ export function CsvImportModal({
   useEffect(() => {
     if (!isOpen) return;
     const firstCat = categories[0]?.id ?? '';
+    setInter(false);
     setSourceType('STATEMENT');
     setFileName('');
     setCsvContent('');
@@ -137,11 +142,11 @@ export function CsvImportModal({
   }, [isOpen]);
 
   useEffect(() => {
-    if (!isOpen || categories.length === 0) return;
+    if (inter || !isOpen || categories.length === 0) return;
     const firstCat = categories[0].id;
     setDefaultIncomeCategoryId((current) => current || firstCat);
     setDefaultExpenseCategoryId((current) => current || firstCat);
-  }, [isOpen, categories]);
+  }, [isOpen, categories, inter]);
 
   const summary = useMemo(() => summarizeSelectedRows(rows), [rows]);
 
@@ -177,35 +182,56 @@ export function CsvImportModal({
         sourceType: targetSourceType,
         columnMapping,
       });
-      setPreview(response);
-      setMappingDraft(response.detectedMapping);
-      setShowColumnMapping(response.rows.length === 0 && response.headers.length > 0);
-      setShowErrorsList(false);
-      setTypeFilter('ALL');
-      setRows(
-        response.rows.map((row, index) => {
-          const fallbackCategory = row.type === 'INCOME' ? incomeFallback : expenseFallback;
-          return {
-            rowKey: `${row.lineNumber}-${index}`,
-            lineNumber: row.lineNumber,
-            date: row.date,
-            description: row.description,
-            amount: row.amount,
-            type: row.type,
-            paymentMethod: row.type === 'EXPENSE' ? (row.paymentMethod ?? '') : '',
-            suggestedCategoryName: row.suggestedCategoryName,
-            categoryId: row.categoryId ?? fallbackCategory,
-            categoryEditedManually: Boolean(row.categoryId),
-            isDuplicate: row.isDuplicate,
-            selected: !row.isDuplicate,
-          };
-        }),
-      );
+      applyPreview(response, incomeFallback, expenseFallback);
     } catch (error) {
       setErrorMessage(getApiErrorMessage(error, 'Não foi possível processar o arquivo CSV.'));
     } finally {
       setIsAnalyzing(false);
     }
+  }
+
+  async function previewInter(query: InterQuery, label: string) {
+    setIsAnalyzing(true);
+    setErrorMessage('');
+    try {
+      const response = await transactionService.previewInter(query);
+      setFileName(label);
+      setDefaultIncomeCategoryId('');
+      setDefaultExpenseCategoryId('');
+      applyPreview(response, '', '');
+    } catch (error) {
+      setErrorMessage(getApiErrorMessage(error, 'Não foi possível consultar o Inter.'));
+    } finally {
+      setIsAnalyzing(false);
+    }
+  }
+
+  function applyPreview(response: CsvPreviewResponse, incomeFallback: string, expenseFallback: string) {
+    setPreview(response);
+    setMappingDraft(response.detectedMapping);
+    setShowColumnMapping(response.rows.length === 0 && response.headers.length > 0);
+    setShowErrorsList(false);
+    setTypeFilter('ALL');
+    setRows(
+      response.rows.map((row, index) => {
+        const fallbackCategory = row.type === 'INCOME' ? incomeFallback : expenseFallback;
+        return {
+          pluggyId: row.pluggyId,
+          rowKey: `${row.lineNumber}-${index}`,
+          lineNumber: row.lineNumber,
+          date: row.date,
+          description: row.description,
+          amount: row.amount,
+          type: row.type,
+          paymentMethod: row.type === 'EXPENSE' ? (row.paymentMethod ?? '') : '',
+          suggestedCategoryName: row.suggestedCategoryName,
+          categoryId: row.categoryId ?? fallbackCategory,
+          categoryEditedManually: Boolean(row.categoryId),
+          isDuplicate: row.isDuplicate,
+          selected: !row.isDuplicate,
+        };
+      }),
+    );
   }
 
   async function processFile(file: File) {
@@ -406,6 +432,7 @@ export function CsvImportModal({
     try {
       const items: TransactionInput[] = selectedRows.map((row) => {
         const payload: TransactionInput = {
+          ...(row.pluggyId ? { pluggyId: row.pluggyId } : {}),
           description: row.description,
           amount: row.amount,
           type: row.type,
@@ -436,26 +463,35 @@ export function CsvImportModal({
     <Modal
       isOpen={isOpen}
       onClose={onClose}
-      title="Importar extrato ou fatura (CSV)"
+      title="Importar extrato ou fatura"
       accessible
       dismissible={!isBusy}
       maxWidthClassName="max-w-5xl"
     >
       {!preview ? (
         <div className="space-y-5">
+          <div className="flex flex-wrap gap-2">
+            {[false, true].map(bank => (
+              <button type="button" key={String(bank)} disabled={isBusy} aria-pressed={bank === inter}
+                className={bank === inter ? 'btn-primary' : 'btn-secondary'}
+                onClick={() => { setInter(bank); setErrorMessage(''); }}>
+                {bank ? 'Sincronizar com Banco Inter' : 'Arquivo CSV'}
+              </button>
+            ))}
+          </div>
           <div>
             <span className="label-field">Tipo de documento</span>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2" role="radiogroup" aria-label="Tipo de documento CSV">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2" role="radiogroup" aria-label="Tipo de documento">
               {([
                 {
                   id: 'STATEMENT',
                   title: 'Extrato bancário (Conta / Débito)',
-                  description: 'Valores positivos entram como Receita; negativos como Despesa no débito.',
+                  description: inter ? 'Escolha o período da conta corrente.' : 'Valores positivos entram como Receita; negativos como Despesa no débito.',
                 },
                 {
                   id: 'INVOICE',
                   title: 'Fatura de cartão de crédito',
-                  description: 'Valores positivos entram como Despesa no crédito; negativos como estorno/Entrada.',
+                  description: inter ? 'Selecione a fatura pelo vencimento.' : 'Valores positivos entram como Despesa no crédito; negativos como estorno/Entrada.',
                 },
               ] as const).map((option) => {
                 const active = sourceType === option.id;
@@ -481,54 +517,58 @@ export function CsvImportModal({
             </div>
           </div>
 
-          <div
-            onDragOver={(event) => {
-              event.preventDefault();
-              if (!isBusy) setIsDragging(true);
-            }}
-            onDragLeave={() => setIsDragging(false)}
-            onDrop={handleDrop}
-            className={`rounded-xl border-2 border-dashed p-6 text-center transition-colors ${
-              isDragging ? 'border-primary-500 bg-primary-50/50' : 'border-gray-300 bg-gray-50/60'
-            }`}
-          >
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept=".csv,text/csv"
-              onChange={handleFileInputChange}
-              className="sr-only"
-              aria-label="Selecionar arquivo CSV"
-            />
-            <FileSpreadsheet size={34} className="mx-auto text-primary-600" aria-hidden="true" />
-            <p className="mt-3 text-sm font-medium text-gray-900">
-              {isAnalyzing ? 'Analisando arquivo CSV...' : 'Arraste seu arquivo .csv aqui ou clique para selecionar'}
-            </p>
-            <p className="mt-1 text-xs text-gray-500">
-              Aceita arquivos .csv até 2 MB (máximo 1.000 lançamentos), separador vírgula, ponto e vírgula ou TAB.
-            </p>
-            <button
-              type="button"
-              disabled={isBusy}
-              onClick={() => fileInputRef.current?.click()}
-              className="btn-primary mt-4 min-h-11"
+          {inter ? (
+            <InterSelection source={sourceType} busy={isBusy} onPreview={previewInter} />
+          ) : <>
+            <div
+              onDragOver={(event) => {
+                event.preventDefault();
+                if (!isBusy) setIsDragging(true);
+              }}
+              onDragLeave={() => setIsDragging(false)}
+              onDrop={handleDrop}
+              className={`rounded-xl border-2 border-dashed p-6 text-center transition-colors ${
+                isDragging ? 'border-primary-500 bg-primary-50/50' : 'border-gray-300 bg-gray-50/60'
+              }`}
             >
-              <Upload size={16} /> {isAnalyzing ? 'Processando...' : 'Selecionar arquivo CSV'}
-            </button>
-          </div>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept=".csv,text/csv"
+                onChange={handleFileInputChange}
+                className="sr-only"
+                aria-label="Selecionar arquivo CSV"
+              />
+              <FileSpreadsheet size={34} className="mx-auto text-primary-600" aria-hidden="true" />
+              <p className="mt-3 text-sm font-medium text-gray-900">
+                {isAnalyzing ? 'Analisando arquivo CSV...' : 'Arraste seu arquivo .csv aqui ou clique para selecionar'}
+              </p>
+              <p className="mt-1 text-xs text-gray-500">
+                Aceita arquivos .csv até 2 MB (máximo 1.000 lançamentos), separador vírgula, ponto e vírgula ou TAB.
+              </p>
+              <button
+                type="button"
+                disabled={isBusy}
+                onClick={() => fileInputRef.current?.click()}
+                className="btn-primary mt-4 min-h-11"
+              >
+                <Upload size={16} /> {isAnalyzing ? 'Processando...' : 'Selecionar arquivo CSV'}
+              </button>
+            </div>
 
-          <div className="flex flex-col justify-between gap-3 rounded-lg border border-gray-200 bg-gray-50 p-3.5 sm:flex-row sm:items-center">
-            <p className="text-xs leading-5 text-gray-600">
-              O sistema separa automaticamente <strong>Entradas</strong> e <strong>Saídas</strong> por colunas divididas, coluna Tipo ou sinal do valor, e ignora linhas de saldo.
-            </p>
-            <button
-              type="button"
-              onClick={handleDownloadTemplate}
-              className="btn-secondary min-h-11 shrink-0 text-xs"
-            >
-              <Download size={15} /> Baixar modelo CSV
-            </button>
-          </div>
+            <div className="flex flex-col justify-between gap-3 rounded-lg border border-gray-200 bg-gray-50 p-3.5 sm:flex-row sm:items-center">
+              <p className="text-xs leading-5 text-gray-600">
+                O sistema separa automaticamente <strong>Entradas</strong> e <strong>Saídas</strong> por colunas divididas, coluna Tipo ou sinal do valor, e ignora linhas de saldo.
+              </p>
+              <button
+                type="button"
+                onClick={handleDownloadTemplate}
+                className="btn-secondary min-h-11 shrink-0 text-xs"
+              >
+                <Download size={15} /> Baixar modelo CSV
+              </button>
+            </div>
+          </>}
 
           {errorMessage && (
             <p role="alert" className="rounded-lg border border-red-200 bg-red-50 px-3.5 py-2.5 text-sm text-red-700">
@@ -548,7 +588,7 @@ export function CsvImportModal({
             <div className="min-w-0">
               <p className="truncate text-sm font-semibold text-gray-900">{fileName}</p>
               <p className="mt-0.5 text-xs text-gray-600">
-                Delimitador detectado: <strong>{formatDelimiterLabel(preview.detectedDelimiter)}</strong>
+                {inter ? 'Revise os lançamentos antes de confirmar.' : <>Delimitador detectado: <strong>{formatDelimiterLabel(preview.detectedDelimiter)}</strong></>}
                 {' · '}
                 {preview.summary.totalRows} {preview.summary.totalRows === 1 ? 'lançamento válido' : 'lançamentos válidos'}
                 {preview.summary.duplicateCount > 0 && ` · ${preview.summary.duplicateCount} possível(is) duplicado(s)`}
@@ -556,31 +596,33 @@ export function CsvImportModal({
               </p>
             </div>
             <div className="flex flex-wrap items-center gap-2">
-              <div className="inline-flex rounded-lg bg-gray-200/80 p-0.5" role="group" aria-label="Modo de interpretação">
-                {([
-                  ['STATEMENT', 'Extrato'],
-                  ['INVOICE', 'Fatura'],
-                ] as const).map(([value, label]) => (
-                  <button
-                    key={value}
-                    type="button"
-                    disabled={isBusy}
-                    onClick={() => handleSourceTypeChange(value)}
-                    className={`min-h-9 rounded-md px-3 text-xs font-medium transition-colors ${
-                      sourceType === value ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-600 hover:text-gray-900'
-                    }`}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
+              {!inter && (
+                <div className="inline-flex rounded-lg bg-gray-200/80 p-0.5" role="group" aria-label="Modo de interpretação">
+                  {([
+                    ['STATEMENT', 'Extrato'],
+                    ['INVOICE', 'Fatura'],
+                  ] as const).map(([value, label]) => (
+                    <button
+                      key={value}
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => handleSourceTypeChange(value)}
+                      className={`min-h-9 rounded-md px-3 text-xs font-medium transition-colors ${
+                        sourceType === value ? 'bg-white text-gray-900 shadow-sm' : 'text-gray-600 hover:text-gray-900'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+              )}
               <button
                 type="button"
                 disabled={isBusy}
                 onClick={resetToFileSelection}
                 className="btn-secondary min-h-9 px-3 py-1.5 text-xs"
               >
-                Trocar arquivo
+                {inter ? 'Alterar seleção' : 'Trocar arquivo'}
               </button>
             </div>
           </div>
@@ -612,63 +654,65 @@ export function CsvImportModal({
               )}
             </div>
           </div>
+          {!inter && (
 
-          <div className="rounded-lg border border-gray-200">
-            <button
-              type="button"
-              onClick={() => setShowColumnMapping((open) => !open)}
-              aria-expanded={showColumnMapping}
-              className="flex min-h-11 w-full items-center justify-between px-3.5 py-2 text-left text-sm font-medium text-gray-700 hover:bg-gray-50"
-            >
-              <span className="inline-flex items-center gap-2">
-                <SlidersHorizontal size={16} aria-hidden="true" />
-                Ajustar mapeamento de colunas
-              </span>
-              <span className="text-xs text-gray-500">{showColumnMapping ? 'Ocultar' : 'Exibir'}</span>
-            </button>
+            <div className="rounded-lg border border-gray-200">
+              <button
+                type="button"
+                onClick={() => setShowColumnMapping((open) => !open)}
+                aria-expanded={showColumnMapping}
+                className="flex min-h-11 w-full items-center justify-between px-3.5 py-2 text-left text-sm font-medium text-gray-700 hover:bg-gray-50"
+              >
+                <span className="inline-flex items-center gap-2">
+                  <SlidersHorizontal size={16} aria-hidden="true" />
+                  Ajustar mapeamento de colunas
+                </span>
+                <span className="text-xs text-gray-500">{showColumnMapping ? 'Ocultar' : 'Exibir'}</span>
+              </button>
 
-            {showColumnMapping && (
-              <div className="space-y-3 border-t border-gray-200 bg-gray-50/70 p-3.5">
-                <p className="text-xs text-gray-600">
-                  Mapeie <strong>Valor único</strong> ou as colunas separadas <strong>Entrada</strong> e <strong>Saída</strong>.
-                </p>
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
-                  {MAPPING_FIELD_LABELS.map(({ key, label }) => (
-                    <label key={key} className="min-w-0">
-                      <span className="mb-1 block text-xs font-medium text-gray-700">{label}</span>
-                      <select
-                        value={mappingDraft[key] ?? ''}
-                        onChange={(event) =>
-                          setMappingDraft((current) => ({
-                            ...current,
-                            [key]: event.target.value || null,
-                          }))
-                        }
-                        className="input-field min-h-10 py-1.5 text-xs"
-                      >
-                        <option value="">Não usar</option>
-                        {preview.headers.map((header) => (
-                          <option key={header} value={header}>
-                            {header}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                  ))}
+              {showColumnMapping && (
+                <div className="space-y-3 border-t border-gray-200 bg-gray-50/70 p-3.5">
+                  <p className="text-xs text-gray-600">
+                    Mapeie <strong>Valor único</strong> ou as colunas separadas <strong>Entrada</strong> e <strong>Saída</strong>.
+                  </p>
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                    {MAPPING_FIELD_LABELS.map(({ key, label }) => (
+                      <label key={key} className="min-w-0">
+                        <span className="mb-1 block text-xs font-medium text-gray-700">{label}</span>
+                        <select
+                          value={mappingDraft[key] ?? ''}
+                          onChange={(event) =>
+                            setMappingDraft((current) => ({
+                              ...current,
+                              [key]: event.target.value || null,
+                            }))
+                          }
+                          className="input-field min-h-10 py-1.5 text-xs"
+                        >
+                          <option value="">Não usar</option>
+                          {preview.headers.map((header) => (
+                            <option key={header} value={header}>
+                              {header}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    ))}
+                  </div>
+                  <div className="flex justify-end">
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={handleReprocessWithMapping}
+                      className="btn-secondary min-h-10 text-xs"
+                    >
+                      {isAnalyzing ? 'Reprocessando...' : 'Reprocessar CSV'}
+                    </button>
+                  </div>
                 </div>
-                <div className="flex justify-end">
-                  <button
-                    type="button"
-                    disabled={isBusy}
-                    onClick={handleReprocessWithMapping}
-                    className="btn-secondary min-h-10 text-xs"
-                  >
-                    {isAnalyzing ? 'Reprocessando...' : 'Reprocessar CSV'}
-                  </button>
-                </div>
-              </div>
-            )}
-          </div>
+              )}
+            </div>
+          )}
 
           <div className="space-y-3 rounded-lg border border-gray-200 bg-gray-50/70 p-3.5">
             <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
@@ -858,7 +902,7 @@ export function CsvImportModal({
                               )}
                               {row.suggestedCategoryName && !row.categoryEditedManually && !row.categoryId && (
                                 <span className="text-[11px] text-gray-500">
-                                  Sugestão no CSV: {row.suggestedCategoryName}
+                                  Sugestão: {row.suggestedCategoryName}
                                 </span>
                               )}
                             </div>
@@ -1011,7 +1055,7 @@ export function CsvImportModal({
             </div>
           ) : (
             <div className="rounded-xl border border-amber-200 bg-amber-50 p-4 text-sm text-amber-900">
-              Nenhum lançamento válido foi identificado com o mapeamento atual. Ajuste as colunas acima e clique em <strong>Reprocessar CSV</strong>.
+              {inter ? 'Nenhum lançamento novo para importar nesta seleção.' : <>Nenhum lançamento válido foi identificado com o mapeamento atual. Ajuste as colunas acima e clique em <strong>Reprocessar CSV</strong>.</>}
             </div>
           )}
 
