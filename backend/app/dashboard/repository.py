@@ -1,20 +1,11 @@
 """Read queries for dashboard aggregates; all reads are scoped to the owner."""
 from sqlalchemy import select, func, extract
 from sqlalchemy.orm import joinedload
-from ..models import Category, Transaction, Investment
+from ..models import Transaction, Investment
 
 
 def total(db, user_id, kind, start, end):
     return db.scalar(select(func.coalesce(func.sum(Transaction.amount), 0)).where(Transaction.userId == user_id, Transaction.type == kind, Transaction.date >= start, Transaction.date <= end))
-
-
-def category_expenses(db, user_id, start, end):
-    amount = func.sum(Transaction.amount)
-    return db.execute(select(Category.id, Category.name, Category.color, amount).join(Transaction, Transaction.categoryId == Category.id).where(Transaction.userId == user_id, Transaction.type == "EXPENSE", Transaction.date >= start, Transaction.date <= end).group_by(Category.id, Category.name, Category.color).order_by(amount.desc())).all()
-
-
-def budget_categories(db, user_id):
-    return db.scalars(select(Category).where(Category.userId == user_id, Category.budgetLimit > 0).order_by(Category.name)).all()
 
 
 def reserves(db, user_id):

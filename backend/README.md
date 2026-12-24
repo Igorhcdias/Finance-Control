@@ -22,8 +22,7 @@ Copy-Item .env.example .env
 
 Linux/macOS: use `python3.12 -m venv .venv` e `.venv/bin/python`.
 O lock registra as versões verificadas com Python 3.12 no Windows.
-O runtime auxiliar desta sessão também permite executar
-`..\.tools\python\python.exe -m app` a partir de `backend-python`.
+
 
 Para recarga automática: `python -m uvicorn app.main:app --reload --port 3333`.
 Documentação interativa: `http://localhost:3333/docs`; saúde: `/health`.
@@ -55,9 +54,11 @@ app/
   auth/           # Cadastro e login; consulta contas via users/repository.py
   users/          # Perfil, senha e consultas de contas
   categories/     # Categorias e restrições de exclusão
-  transactions/   # Lançamentos, filtros, paginação e aviso de orçamento
+  transactions/   # Lançamentos, filtros e paginação
+    imports/      # Origens, prévia, duplicidades e confirmação
   investments/    # Reservas
-  dashboard/      # Resumo, gráficos, orçamento e comparação mensal
+  dashboard/      # Resumo, gráficos e comparação mensal
+  budgets/        # Gastos por categoria, limites e avisos compartilhados
   common/
     dependencies.py # Db e Owner para injeção no FastAPI
     schemas.py      # Tipos e validadores compartilhados
@@ -76,7 +77,7 @@ app/
 tests/
 ```
 
-Cada funcionalidade tem `router.py` (HTTP) e `service.py` (regras e coordenação).
+Cada funcionalidade com endpoints tem `router.py` (HTTP) e `service.py` (regras e coordenação).
 `schemas.py` mantém as entradas Pydantic junto da funcionalidade; dashboard usa
 somente os tipos compartilhados de datas e parâmetros simples, sem criar um
 arquivo vazio. `repository.py` contém consultas SQLAlchemy. Auth reutiliza o
@@ -120,10 +121,9 @@ relacionadas e compartilham a mesma metadata.
   contratos e não foi expandido nesta refatoração para evitar mudanças
   mecânicas sem ganho funcional demonstrável.
 
-As consultas agregadas do dashboard estão em `dashboard/repository.py`; períodos,
-percentuais, preenchimento dos gráficos e formatação continuam em `service.py`.
-Transações consultam esse serviço para o aviso de orçamento após salvar, mantendo
-a regra de que uma falha no aviso não desfaz o lançamento.
+O dashboard consulta agregados em `dashboard/repository.py` e usa
+`budgets/service.py` para despesas por categoria e acompanhamento dos limites.
+Os períodos mensais compartilhados ficam em `common/months.py`.
 
 ### Como estender
 

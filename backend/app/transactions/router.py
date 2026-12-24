@@ -3,6 +3,7 @@ from fastapi import APIRouter, Depends, Response
 from ..common.dependencies import Db, Owner
 from . import service as services, pluggy
 from . import schemas as s
+from .imports import importer, preview, sources
 
 router = APIRouter()
 
@@ -19,17 +20,17 @@ def inter_bills(user: Owner):
 
 @router.post("/transactions/inter/preview")
 def inter_preview(data: s.BankPreview, user: Owner, db: Db):
-    return services.review(db, user, data, pluggy.fetch(user, data))
+    return preview.review(db, user, data, sources.inter_source)
 
 
 @router.post("/transactions/import/preview")
 def preview_csv_import(data: s.CsvPreviewRequest, user: Owner, db: Db):
-    return services.preview_csv_import(db, user, data)
+    return preview.review(db, user, data, sources.csv_source)
 
 
 @router.post("/transactions/import", status_code=201)
 def import_transactions(data: s.TransactionImportRequest, user: Owner, db: Db):
-    return services.import_transactions(db, user, data)
+    return importer.import_transactions(db, user, data)
 
 
 @router.post("/transactions", status_code=201)

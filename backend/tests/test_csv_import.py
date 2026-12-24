@@ -303,7 +303,7 @@ def test_csv_import_advisory_failure_does_not_undo_import(client, auth, category
     def fail(*args):
         raise RuntimeError("isolated simulated failure")
 
-    monkeypatch.setattr("app.dashboard.service.budget_progress", fail)
+    monkeypatch.setattr("app.budgets.service.budget_progress", fail)
     response = client.post(
         "/api/transactions/import",
         headers=auth,
@@ -325,4 +325,3 @@ def test_csv_import_advisory_failure_does_not_undo_import(client, auth, category
     assert data["importedCount"] == 1
     assert "Não foi possível consultar" in data["budgetWarnings"][0]
     assert client.get("/api/transactions", headers=auth).json()["pagination"]["total"] == 1
-
