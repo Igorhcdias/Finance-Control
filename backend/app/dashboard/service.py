@@ -1,13 +1,13 @@
-import calendar
+from ..common.months import MONTHS, period
+from ..budgets.service import budget_progress, category_expenses, rounded
 import re
 from datetime import date, datetime, timedelta, timezone
-from decimal import Decimal, ROUND_HALF_UP
+from decimal import Decimal
 from . import repository
 from ..serialization import serialize
 from ..errors import AppError
 
 ZERO = Decimal(0)
-MONTHS = ["janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"]
 SHORT = ["jan.", "fev.", "mar.", "abr.", "mai.", "jun.", "jul.", "ago.", "set.", "out.", "nov.", "dez."]
 
 
@@ -15,35 +15,9 @@ def today():
     return datetime.now(timezone.utc).date()
 
 
-def period(day):
-    return day.replace(day=1), day.replace(day=calendar.monthrange(day.year, day.month)[1])
-
-
 def shift_month(day, offset):
     index = day.year * 12 + day.month - 1 + offset
     return date(index // 12, index % 12 + 1, 1)
-
-
-def rounded(value):
-    return float(value.quantize(Decimal("0.1"), rounding=ROUND_HALF_UP))
-
-
-def category_expenses(db, user_id, start, end):
-    rows = repository.category_expenses(db, user_id, start, end)
-    overall = sum((r[3] for r in rows), ZERO)
-    return [{"categoryId": r[0], "categoryName": r[1], "categoryColor": r[2], "amount": r[3], "percentage": rounded(r[3] / overall * 100) if overall else 0} for r in rows]
-
-
-def budget_progress(db, user_id, start, end, expenses=None):
-    categories = repository.budget_categories(db, user_id)
-    if expenses is None:
-        expenses = category_expenses(db, user_id, start, end)
-    spent = {c["categoryId"]: c["amount"] for c in expenses}
-    result = []
-    for c in categories:
-        amount = spent.get(c.id, ZERO)
-        result.append({"categoryId": c.id, "categoryName": c.name, "categoryColor": c.color, "budgetLimit": c.budgetLimit, "amountSpent": amount, "spentPercentage": rounded(amount / c.budgetLimit * 100), "status": "exceeded" if amount >= c.budgetLimit else "warning" if amount >= c.budgetLimit * Decimal("0.8") else "normal"})
-    return result
 
 
 def numbers(value):

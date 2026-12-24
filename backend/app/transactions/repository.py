@@ -1,3 +1,5 @@
+from sqlalchemy.exc import IntegrityError
+from ..errors import AppError
 from sqlalchemy import select, func
 from ..models import Transaction
 
@@ -33,3 +35,25 @@ def find_signatures_in_range(db, user_id, start_date, end_date):
         Transaction.date <= end_date,
     )
     return list(db.execute(query).all())
+
+
+def find_existing_ids(db, user_id, keys):
+    if not keys:
+        return set()
+    return set(db.scalars(select(Transaction.id).where(
+        Transaction.userId == user_id, Transaction.id.in_(keys)
+    )))
+
+
+def save_batch(db, records, has_external_ids):
+    db.add_all(records)
+    try:
+        db.commit()
+    except IntegrityError as exc:
+        db.rollback()
+        if has_external_ids and (
+            getattr(exc.orig, "sqlstate", None) == "23505"
+            or "UNIQUE constraint failed: transactions.id" in str(exc.orig)
+        ):
+            raise AppError("Movimentação já importada. Atualize a prévia.", 409) from None
+        raise

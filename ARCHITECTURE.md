@@ -4,25 +4,46 @@ Este documento explica as decisões arquiteturais do projeto — o "porquê" por
 
 ## Backend ativo: FastAPI
 
-O backend ativo está em `backend-python`. A organização por funcionalidade reúne
-`auth`, `users`, `categories`, `transactions`, `investments` e `dashboard`.
+O backend ativo está em `backend`. A organização por funcionalidade reúne
+`auth`, `users`, `categories`, `transactions`, `investments` `dashboard` e `budgets`.
 Cada módulo separa HTTP (`router.py`), entradas (`schemas.py`, quando necessário),
 regras (`service.py`) e consultas (`repository.py`). Auth reutiliza o repositório
 de usuários. `common/` concentra dependências, validação e persistência comuns.
 Configuração, segurança, modelos e ciclo da sessão ficam compartilhados em `app/`.
 
 O fluxo é router → service → repository/helpers de persistência → SQLAlchemy.
-Não há interfaces ou controllers intermediários: a escala atual permite funções
-diretas. As consultas preservam os filtros por proprietário; os cálculos e os
-limites de commit permanecem os anteriores. `app/routers.py` registra as rotas sob
-`/api`; inicialização e deploy continuam usando `app.main:app` ou `python -m app`.
+As consultas filtram os registros pelo proprietário. O registro de rotas em
+`app/routers.py` mantém o prefixo `/api`. Consulte a
+[estrutura do backend](backend/README.md#estrutura).
 
-Veja a árvore de pastas e o roteiro para adicionar funcionalidades no
-[README do backend Python](backend-python/README.md#estrutura).
-As seções de Prisma/Express abaixo são a referência histórica do backend Node;
-as seções de frontend continuam descrevendo o cliente React.
+## Orçamento e importação
 
-## Visão Geral
+O dashboard e os lançamentos usam `budgets/service.py` para calcular gastos
+por categoria e a utilização do limite. O dashboard sinaliza o limite atingido.
+O aviso ao salvar só aparece quando o valor ultrapassa o limite. A consulta
+ocorre após o commit. Se ela falhar, a gravação continua válida.
+
+Em `transactions/imports/`, o router passa uma função de origem de `sources.py`
+à prévia. CSV e Inter produzem o mesmo `PreviewBatch` definido em `contracts.py`.
+A prévia resolve categorias e usa `duplicates.py` para conciliar primeiro os
+identificadores bancários e depois as ocorrências de mesma data, valor, tipo e
+descrição. A confirmação em `importer.py` valida o proprietário das categorias
+e solicita uma única gravação em lote ao repositório. A chave UUID do Pluggy
+continua vinculada ao usuário e ao identificador externo.
+
+## Frontend React
+
+`CsvImportModal.tsx` coordena a interface. Em `components/imports/`,
+`useTransactionImport` controla prévia e confirmação, `useImportSelection`
+mantém seleção e filtros e `importRows.ts` transforma as linhas editáveis.
+Upload, mapeamento, resumo, categorias e tabela têm componentes próprios.
+
+## Referência histórica do backend Node
+
+Os exemplos de Express, Prisma e injeção de dependências abaixo descrevem a
+implementação anterior. O backend atual usa FastAPI e SQLAlchemy.
+
+### Visão geral do Node
 
 ```
 Requisição HTTP
@@ -107,7 +128,7 @@ Receitas e Despesas têm exatamente a mesma estrutura de tela — lista, busca, 
 
 Todo formulário usa o mesmo padrão: um schema Zod define validação e tipo, `zodResolver` conecta esse schema ao React Hook Form. Isso reaproveita, no frontend, a mesma filosofia de DTOs do backend — validação e tipagem nascem de uma única definição.
 
-## Decisões conscientes de simplicidade
+## Decisões históricas da implementação Node
 
 Este é um projeto de porte pequeno/médio, então algumas escolhas mantêm o código enxuto **de propósito**, sem abrir mão de organização:
 
@@ -120,7 +141,6 @@ Este é um projeto de porte pequeno/médio, então algumas escolhas mantêm o c�
 - Testes automatizados (unitários para services com repositórios *fake*; integração com supertest para rotas)
 - Paginação também nas categorias, se a lista crescer muito
 - Exportação de relatórios (CSV/PDF)
-- Metas de gastos por categoria e alertas de orçamento
 - Múltiplas moedas
 - Refresh token / renovação de sessão
 - Internacionalização (i18n)
